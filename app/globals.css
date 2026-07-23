@@ -1,26 +1,89 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --background: #f4f6fa;
+  --foreground: #1e293b;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: #f4f6fa;
+  color: #1e293b;
+  font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+}
+
+/* Claymorphism Utility Classes */
+.clay-card {
+  background: #ffffff;
+  border-radius: 1.5rem;
+  border: 1px solid rgba(226, 232, 240, 0.8);
+  box-shadow: 8px 12px 24px rgba(148, 163, 184, 0.12), -8px -8px 20px rgba(255, 255, 255, 0.95);
+}
+
+.clay-card-subtle {
+  background: #f8fafc;
+  border-radius: 1.25rem;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: inset 2px 2px 6px rgba(148, 163, 184, 0.08), 4px 6px 14px rgba(148, 163, 184, 0.08);
+}
+
+.clay-input {
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+  border-radius: 1rem;
+  box-shadow: inset 2px 2px 4px rgba(148, 163, 184, 0.1), inset -2px -2px 4px rgba(255, 255, 255, 0.8);
+  transition: all 0.2s ease-in-out;
+}
+
+.clay-input:focus {
+  background: #ffffff;
+  border-color: #6366f1;
+  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12);
+}
+
+.clay-button-primary {
+  background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+  color: #ffffff;
+  border-radius: 1rem;
+  box-shadow: 0 10px 20px -5px rgba(79, 70, 229, 0.4), inset 0 2px 3px rgba(255, 255, 255, 0.3);
+  transition: all 0.2s ease-in-out;
+}
+
+.clay-button-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px -4px rgba(79, 70, 229, 0.45), inset 0 2px 3px rgba(255, 255, 255, 0.4);
+}
+
+.clay-button-secondary {
+  background: #ffffff;
+  color: #334155;
+  border-radius: 1rem;
+  border: 1px solid #e2e8f0;
+  box-shadow: 4px 6px 12px rgba(148, 163, 184, 0.12), -4px -4px 12px rgba(255, 255, 255, 0.9);
+  transition: all 0.2s ease-in-out;
+}
+
+.clay-button-secondary:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.clay-badge-success {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+  box-shadow: 2px 3px 6px rgba(16, 185, 129, 0.08);
+}
+
+.clay-badge-warning {
+  background: #fffbeb;
+  color: #b45309;
+  border: 1px solid #fde68a;
+  box-shadow: 2px 3px 6px rgba(245, 158, 11, 0.08);
+}
+
+.clay-badge-danger {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  box-shadow: 2px 3px 6px rgba(239, 68, 68, 0.08);
 }

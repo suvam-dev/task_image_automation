@@ -1,0 +1,302 @@
+'use client';
+
+import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { useDropzone } from 'react-dropzone';
+import { toast } from 'sonner';
+import { IMAGE_VALIDATION_CONSTRAINTS } from '@/lib/validations/product';
+
+export interface VerifiedImageItem {
+  id: string;
+  file?: File;
+  previewUrl: string;
+  status: 'uploading' | 'passed' | 'rejected';
+  url?: string;
+  publicId?: string;
+  category?: string;
+  rejectionReason?: string;
+}
+
+interface ImageUploaderProps {
+  onImagesChange: (verifiedImages: Array<{ url: string; publicId: string }>) => void;
+  maxImages?: number;
+  minImages?: number;
+}
+
+export default function ImageUploader({
+  onImagesChange,
+  maxImages = IMAGE_VALIDATION_CONSTRAINTS.MAX_IMAGES,
+  minImages = IMAGE_VALIDATION_CONSTRAINTS.MIN_IMAGES,
+}: ImageUploaderProps) {
+  const [items, setItems] = useState<VerifiedImageItem[]>([]);
+  const prevImagesRef = useRef<string>('');
+
+  const passedCount = items.filter((item) => item.status === 'passed').length;
+
+  // React-safe effect to sync passed images with parent form ONLY when images array changes
+  useEffect(() => {
+    const passedImages = items
+      .filter((item) => item.status === 'passed' && item.url && item.publicId)
+      .map((item) => ({ url: item.url!, publicId: item.publicId! }));
+
+    const serialized = JSON.stringify(passedImages);
+    if (serialized !== prevImagesRef.current) {
+      prevImagesRef.current = serialized;
+      onImagesChange(passedImages);
+    }
+  }, [items, onImagesChange]);
+
+  const uploadAndVerifyFile = async (id: string, file: File) => {
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const res = await fetch('/api/verify-image', {
+        method: 'POST',
+        body: formData,
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.success && data.status === 'passed') {
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: 'passed' as const,
+                  url: data.url,
+                  publicId: data.publicId,
+                  category: data.category || 'Fashion Item',
+                }
+              : item
+          )
+        );
+        toast.success(`Verified: ${data.category || 'Fashion Item'}`);
+      } else {
+        const reason = data.reason || 'Image failed verification check.';
+        setItems((prev) =>
+          prev.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: 'rejected' as const,
+                  rejectionReason: reason,
+                }
+              : item
+          )
+        );
+        toast.error(`Image Rejected: ${reason}`);
+      }
+    } catch (error) {
+      console.error('Failed to verify image:', error);
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                status: 'rejected' as const,
+                rejectionReason: 'Network error during verification check.',
+              }
+            : item
+        )
+      );
+      toast.error('Unable to connect to verification service.');
+    }
+  };
+
+  const onDrop = useCallback(
+    (acceptedFiles: File[], rejectedFiles: unknown[]) => {
+      if (rejectedFiles && (rejectedFiles as unknown[]).length > 0) {
+        toast.error('Only JPG, JPEG, or PNG images under 5MB are accepted.');
+      }
+
+      if (items.length + acceptedFiles.length > maxImages) {
+        toast.error(`Maximum ${maxImages} images allowed per product listing.`);
+        return;
+      }
+
+      const newItems: VerifiedImageItem[] = acceptedFiles.map((file) => ({
+        id: `${Date.now()}_${Math.random().toString(36).substring(2, 9)}`,
+        file,
+        previewUrl: URL.createObjectURL(file),
+        status: 'uploading' as const,
+      }));
+
+      setItems((prev) => [...prev, ...newItems]);
+
+      newItems.forEach((item) => {
+        if (item.file) {
+          uploadAndVerifyFile(item.id, item.file);
+        }
+      });
+    },
+    [items.length, maxImages]
+  );
+
+  const removeItem = (id: string) => {
+    setItems((prev) => {
+      const target = prev.find((i) => i.id === id);
+      if (target?.previewUrl) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((i) => (i.id === id ? false : true));
+    });
+  };
+
+  const { getRootProps, getInputProps, isDragActive } = useDropzone({
+    onDrop,
+    accept: {
+      'image/jpeg': ['.jpg', '.jpeg'],
+      'image/png': ['.png'],
+    },
+    maxSize: IMAGE_VALIDATION_CONSTRAINTS.MAX_SIZE_BYTES,
+    disabled: items.length >= maxImages,
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <label className="block text-sm font-semibold text-slate-700">
+          Product Images <span className="text-rose-500">*</span>
+        </label>
+        <span
+          className={`text-xs px-3 py-1 rounded-full font-medium transition-colors ${
+            passedCount >= minImages
+              ? 'clay-badge-success'
+              : 'clay-badge-warning'
+          }`}
+        >
+          {passedCount} / {maxImages} Verified (Min {minImages} Required)
+        </span>
+      </div>
+
+      {/* Claymorphic Light Mode Upload Box */}
+      <div
+        {...getRootProps()}
+        className={`relative border-2 border-dashed rounded-2xl p-6 text-center cursor-pointer transition-all duration-200 ${
+          isDragActive
+            ? 'border-indigo-500 bg-indigo-50/50'
+            : items.length >= maxImages
+            ? 'border-slate-200 bg-slate-100/50 cursor-not-allowed opacity-60'
+            : 'border-slate-200 hover:border-slate-300 bg-white/70 hover:bg-white shadow-[inset_2px_2px_6px_rgba(148,163,184,0.08),4px_6px_14px_rgba(148,163,184,0.06)]'
+        }`}
+      >
+        <input {...getInputProps()} />
+        <div className="flex flex-col items-center justify-center space-y-2">
+          <div className="p-3 bg-indigo-50 text-indigo-600 rounded-full border border-indigo-100 shadow-sm">
+            <svg
+              className="w-6 h-6"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.75}
+                d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"
+              />
+            </svg>
+          </div>
+          <div className="text-sm font-medium text-slate-700">
+            {isDragActive ? (
+              <span className="text-indigo-600">Drop images here...</span>
+            ) : (
+              <span>
+                Drag & drop product images, or{' '}
+                <span className="text-indigo-600 underline underline-offset-2">
+                  browse files
+                </span>
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-slate-400">
+            JPG, JPEG, or PNG up to 5MB each. Must show clothing, shoes, or fashion accessories without text.
+          </p>
+        </div>
+      </div>
+
+      {/* Uploaded Images Status Cards */}
+      {items.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 pt-2">
+          {items.map((item) => (
+            <div
+              key={item.id}
+              className={`relative rounded-2xl border p-3 flex flex-col space-y-2 transition-all ${
+                item.status === 'passed'
+                  ? 'bg-emerald-50/50 border-emerald-200/80 shadow-[4px_6px_12px_rgba(16,185,129,0.06)]'
+                  : item.status === 'rejected'
+                  ? 'bg-rose-50/50 border-rose-200/80 shadow-[4px_6px_12px_rgba(239,68,68,0.06)]'
+                  : 'bg-indigo-50/30 border-indigo-200/60 animate-pulse'
+              }`}
+            >
+              {/* Image Preview & Delete Action */}
+              <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={item.previewUrl}
+                  alt="Product preview"
+                  className="w-full h-full object-cover"
+                />
+
+                <button
+                  type="button"
+                  onClick={() => removeItem(item.id)}
+                  className="absolute top-2 right-2 p-1.5 rounded-full bg-white/90 text-slate-500 hover:text-rose-600 hover:bg-white shadow-md transition-colors"
+                  title="Remove Image"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Status Message */}
+              <div className="space-y-1 text-xs">
+                {item.status === 'uploading' && (
+                  <div className="flex items-center space-x-2 text-indigo-600 font-medium">
+                    <svg className="w-4 h-4 animate-spin text-indigo-600" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                    </svg>
+                    <span>Verifying image...</span>
+                  </div>
+                )}
+
+                {item.status === 'passed' && (
+                  <div className="space-y-1">
+                    <div className="flex items-center space-x-1.5 text-emerald-700 font-semibold">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                      </svg>
+                      <span>Fashion Verified</span>
+                    </div>
+                    {item.category && (
+                      <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-medium capitalize">
+                        {item.category}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {item.status === 'rejected' && (
+                  <div className="space-y-1 text-rose-700">
+                    <div className="flex items-center space-x-1.5 font-semibold">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                      </svg>
+                      <span>Verification Failed</span>
+                    </div>
+                    <p className="text-[11px] leading-snug text-rose-600">
+                      {item.rejectionReason}
+                    </p>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

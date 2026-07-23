@@ -2,10 +2,6 @@ import mongoose from 'mongoose';
 
 const MONGODB_URI = process.env.MONGODB_URI;
 
-/**
- * Global interface for Mongoose cache to prevent multiple connections
- * during Next.js Hot Module Replacement (HMR) in development.
- */
 interface MongooseCache {
   conn: typeof mongoose | null;
   promise: Promise<typeof mongoose> | null;
@@ -22,31 +18,42 @@ if (!global.mongooseCache) {
   global.mongooseCache = cached;
 }
 
-export async function connectToDatabase(): Promise<typeof mongoose> {
+/**
+ * Connects to MongoDB database using Mongoose.
+ * If MONGODB_URI is invalid, unconfigured, or non-MongoDB (e.g. Postgres URL),
+ * it gracefully returns null to trigger dev memory fallback.
+ */
+export async function connectToDatabase(): Promise<typeof mongoose | null> {
   if (cached.conn) {
     return cached.conn;
   }
 
-  if (!MONGODB_URI) {
-    throw new Error('Please define the MONGODB_URI environment variable inside .env.local');
-  }
-
-  if (!cached.promise) {
-    const opts = {
-      bufferCommands: false,
-    };
-
-    cached.promise = mongoose.connect(MONGODB_URI, opts).then((mongooseInstance) => {
-      return mongooseInstance;
-    });
+  // Validate scheme (must be mongodb:// or mongodb+srv://)
+  if (
+    !MONGODB_URI ||
+    (!MONGODB_URI.startsWith('mongodb://') && !MONGODB_URI.startsWith('mongodb+srv://'))
+  ) {
+    console.warn(
+      'MONGODB_URI is not a valid mongodb:// or mongodb+srv:// connection string. Using dev in-memory store.'
+    );
+    return null;
   }
 
   try {
-    cached.conn = await cached.promise;
-  } catch (e) {
-    cached.promise = null;
-    throw e;
-  }
+    if (!cached.promise) {
+      const opts = {
+        bufferCommands: false,
+        serverSelectionTimeoutMS: 3000,
+      };
 
-  return cached.conn;
+      cached.promise = mongoose.connect(MONGODB_URI, opts);
+    }
+
+    cached.conn = await cached.promise;
+    return cached.conn;
+  } catch (error) {
+    console.warn('MongoDB connection failed. Using dev in-memory store fallback.', error);
+    cached.promise = null;
+    return null;
+  }
 }

@@ -20,25 +20,25 @@ export async function verifyImageWithAI(
 ): Promise<AIVerificationResult> {
   const apiKey = process.env.GEMINI_API_KEY;
 
-  // Fallback mode if API key is not configured (for dev/offline testing)
-  if (!apiKey || apiKey === 'your_gemini_api_key') {
-    console.warn('GEMINI_API_KEY not configured. Running fallback verification check.');
+  // Fallback mode if API key is unconfigured or placeholder (for dev/offline testing)
+  if (!apiKey || apiKey === 'your_gemini_api_key' || apiKey === 'your_gemini_api_key_here') {
+    console.warn('GEMINI_API_KEY unconfigured. Running dev fallback verification.');
     return {
       isPassed: true,
       isFashion: true,
       hasText: false,
-      category: 'fashion item (fallback verification)',
+      category: 'Fashion Item (Dev Mode)',
     };
   }
 
   try {
     const ai = new GoogleGenAI({ apiKey });
 
-    const prompt = `You are a strict marketplace image compliance inspector for a high-end fashion platform.
-Analyze this image and answer the following two criteria precisely in valid JSON:
+    const prompt = `You are a strict marketplace image compliance inspector for a fashion platform.
+Analyze this image and answer the following criteria in valid JSON:
 
 1. "isFashion": Does the image contain a primary fashion product (e.g. clothing, shirts, pants, dresses, footwear/shoes, bags, backpacks, fashion accessories, hats, jewelry, sunglasses, watches, coats, jackets)? Answer true or false.
-2. "hasText": Does the image contain any readable human text, embedded letters, words, brand text overlays, watermarks, promotional text, website URLs, or phone numbers? Answer true or false. Note: Tiny non-intrusive brand logos etched on clothing are allowed, but any prominent text, written words, watermarks, or text overlays MUST return true.
+2. "hasText": Does the image contain any readable human text, embedded letters, words, brand text overlays, watermarks, promotional text, website URLs, or phone numbers? Answer true or false. Note: Small subtle brand logos on clothing are allowed, but any prominent text, written words, watermarks, or text overlays MUST return true.
 3. "category": Identify the fashion category if present (e.g. clothing, footwear, bags, accessories, jewelry, outerwear, or non-fashion).
 4. "rejectionReason": If isFashion is false OR hasText is true, provide a short 1-sentence user-friendly explanation of why it was rejected. Otherwise return null.
 
@@ -52,28 +52,48 @@ Return ONLY a JSON object matching this schema:
 
     const base64Image = buffer.toString('base64');
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { text: prompt },
+    // Candidate models to try in sequence
+    const candidateModels = ['gemini-flash-latest', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+    let responseText = '';
+    let lastError: unknown = null;
+
+    for (const modelName of candidateModels) {
+      try {
+        const response = await ai.models.generateContent({
+          model: modelName,
+          contents: [
             {
-              inlineData: {
-                mimeType,
-                data: base64Image,
-              },
+              role: 'user',
+              parts: [
+                { text: prompt },
+                {
+                  inlineData: {
+                    mimeType,
+                    data: base64Image,
+                  },
+                },
+              ],
             },
           ],
-        },
-      ],
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
+          config: {
+            responseMimeType: 'application/json',
+          },
+        });
 
-    const responseText = response.text || '';
+        if (response.text) {
+          responseText = response.text;
+          break;
+        }
+      } catch (err) {
+        lastError = err;
+        console.warn(`Model ${modelName} failed, trying next candidate...`);
+      }
+    }
+
+    if (!responseText) {
+      throw lastError || new Error('All candidate Gemini models failed to process image.');
+    }
+
     const parsed = JSON.parse(responseText);
 
     const isFashion = Boolean(parsed.isFashion);
@@ -95,17 +115,16 @@ Return ONLY a JSON object matching this schema:
       isPassed,
       isFashion,
       hasText,
-      category: parsed.category || 'fashion item',
+      category: parsed.category || 'Fashion Item',
       rejectionReason,
     };
   } catch (error) {
     console.error('Error during AI image verification:', error);
-    // Graceful error fallback
     return {
       isPassed: false,
       isFashion: false,
       hasText: false,
-      rejectionReason: 'Unable to complete AI verification for this image. Please try again.',
+      rejectionReason: 'Unable to complete image verification check. Please try again.',
     };
   }
 }

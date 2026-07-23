@@ -58,20 +58,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Upload to Cloudinary if verified
+    // 4. Upload to Cloudinary with fallback if API credentials fail
     let uploadResult = { url: '', publicId: '' };
 
-    if (
-      process.env.CLOUDINARY_CLOUD_NAME &&
-      process.env.CLOUDINARY_CLOUD_NAME !== 'your_cloudinary_cloud_name'
-    ) {
-      uploadResult = await uploadImageToCloudinary(buffer, file.type);
-    } else {
-      // Development fallback if Cloudinary is not configured yet
+    try {
+      if (
+        process.env.CLOUDINARY_CLOUD_NAME &&
+        process.env.CLOUDINARY_CLOUD_NAME !== 'your_cloudinary_cloud_name'
+      ) {
+        uploadResult = await uploadImageToCloudinary(buffer, file.type);
+      } else {
+        throw new Error('Cloudinary not configured');
+      }
+    } catch (cloudinaryErr) {
+      console.warn('Cloudinary upload failed or credentials invalid. Falling back to data URI.', cloudinaryErr);
       const base64 = buffer.toString('base64');
       uploadResult = {
         url: `data:${file.type};base64,${base64}`,
-        publicId: `dev_mock_${Date.now()}`,
+        publicId: `dev_mock_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       };
     }
 
@@ -81,7 +85,7 @@ export async function POST(req: NextRequest) {
       url: uploadResult.url,
       publicId: uploadResult.publicId,
       category: verification.category,
-      message: 'Image successfully verified and uploaded.',
+      message: 'Image successfully verified and processed.',
     });
   } catch (error) {
     console.error('Error in /api/verify-image:', error);

@@ -39,3 +39,8 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# markdown files (only README.md is committed to GitHub)
+*.md
+!README.md
+

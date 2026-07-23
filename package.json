@@ -9,6 +9,7 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@google/genai": "^2.13.0",
     "@hookform/resolvers": "^5.4.0",
     "cloudinary": "^2.10.0",
     "mongoose": "^9.8.0",

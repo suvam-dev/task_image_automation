@@ -1,0 +1,97 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { verifyImageWithAI } from '@/lib/ai-verification';
+import { uploadImageToCloudinary } from '@/lib/cloudinary';
+import { IMAGE_VALIDATION_CONSTRAINTS } from '@/lib/validations/product';
+
+export async function POST(req: NextRequest) {
+  try {
+    const formData = await req.formData();
+    const file = formData.get('file') as File | null;
+
+    if (!file) {
+      return NextResponse.json(
+        { success: false, status: 'rejected', reason: 'No image file provided.' },
+        { status: 400 }
+      );
+    }
+
+    // 1. Format Validation (JPG, JPEG, PNG)
+    if (!IMAGE_VALIDATION_CONSTRAINTS.ALLOWED_TYPES.includes(file.type.toLowerCase())) {
+      return NextResponse.json(
+        {
+          success: false,
+          status: 'rejected',
+          reason: 'Invalid file format. Only JPG, JPEG, and PNG images are allowed.',
+        },
+        { status: 400 }
+      );
+    }
+
+    // 2. File Size Validation (Max 5MB)
+    if (file.size > IMAGE_VALIDATION_CONSTRAINTS.MAX_SIZE_BYTES) {
+      return NextResponse.json(
+        {
+          success: false,
+          status: 'rejected',
+          reason: 'File size exceeds 5MB limit. Please upload a smaller image.',
+        },
+        { status: 400 }
+      );
+    }
+
+    // Convert file stream to Buffer for AI & Cloudinary processing
+    const arrayBuffer = await file.arrayBuffer();
+    const buffer = Buffer.from(arrayBuffer);
+
+    // 3. AI Verification (Fashion Detection & Text Detection)
+    const verification = await verifyImageWithAI(buffer, file.type);
+
+    if (!verification.isPassed) {
+      return NextResponse.json(
+        {
+          success: false,
+          status: 'rejected',
+          reason: verification.rejectionReason || 'Image failed verification check.',
+          verification,
+        },
+        { status: 422 }
+      );
+    }
+
+    // 4. Upload to Cloudinary if verified
+    let uploadResult = { url: '', publicId: '' };
+
+    if (
+      process.env.CLOUDINARY_CLOUD_NAME &&
+      process.env.CLOUDINARY_CLOUD_NAME !== 'your_cloudinary_cloud_name'
+    ) {
+      uploadResult = await uploadImageToCloudinary(buffer, file.type);
+    } else {
+      // Development fallback if Cloudinary is not configured yet
+      const base64 = buffer.toString('base64');
+      uploadResult = {
+        url: `data:${file.type};base64,${base64}`,
+        publicId: `dev_mock_${Date.now()}`,
+      };
+    }
+
+    return NextResponse.json({
+      success: true,
+      status: 'passed',
+      url: uploadResult.url,
+      publicId: uploadResult.publicId,
+      category: verification.category,
+      message: 'Image successfully verified and uploaded.',
+    });
+  } catch (error) {
+    console.error('Error in /api/verify-image:', error);
+    return NextResponse.json(
+      {
+        success: false,
+        status: 'rejected',
+        reason: 'Internal server error while processing image verification.',
+      },
+      { status: 500 }
+    );
+  }
+}

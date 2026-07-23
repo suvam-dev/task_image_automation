@@ -24,6 +24,20 @@ interface ImageUploaderProps {
   minImages?: number;
 }
 
+/**
+ * Calculates estimated cost in INR based on Gemini 2.5 Flash pricing table ($1 USD = ₹100 INR):
+ * Input tokens: $0.30 per 1M tokens ($0.00000030/token)
+ * Output tokens: $2.50 per 1M tokens ($0.00000250/token)
+ * Blended rate: ~$0.00000035 per token * ₹100 = ₹0.000035 per token.
+ */
+const calculateTokensInINR = (tokens: number): string => {
+  const inrCost = tokens * 0.000035;
+  if (inrCost < 0.01) {
+    return '₹0.01';
+  }
+  return `₹${inrCost.toFixed(2)}`;
+};
+
 export default function ImageUploader({
   onImagesChange,
   maxImages = IMAGE_VALIDATION_CONSTRAINTS.MAX_IMAGES,
@@ -318,7 +332,7 @@ export default function ImageUploader({
                 )}
               </div>
 
-              {/* Status Message & Token Usage */}
+              {/* Status Message & Token/INR Usage */}
               <div className="space-y-1 text-xs">
                 {item.status === 'uploading' && !item.isRemovingBg && (
                   <div className="flex items-center space-x-2 text-indigo-600 font-medium">
@@ -340,8 +354,8 @@ export default function ImageUploader({
                         <span>Fashion Verified</span>
                       </div>
                       {item.tokensUsed !== undefined && (
-                        <span className="text-[10px] text-slate-500 font-mono bg-slate-200/60 px-1.5 py-0.5 rounded">
-                          ⚡ {item.tokensUsed} tokens
+                        <span className="text-[10px] text-slate-600 font-mono bg-slate-200/80 px-1.5 py-0.5 rounded font-medium" title={`${item.tokensUsed} tokens`}>
+                          ⚡ {calculateTokensInINR(item.tokensUsed)} ({item.tokensUsed}t)
                         </span>
                       )}
                     </div>
@@ -363,8 +377,8 @@ export default function ImageUploader({
                         <span>Verification Failed</span>
                       </div>
                       {item.tokensUsed !== undefined && (
-                        <span className="text-[10px] text-rose-800/70 font-mono bg-rose-100 px-1.5 py-0.5 rounded">
-                          ⚡ {item.tokensUsed} tokens
+                        <span className="text-[10px] text-rose-800 font-mono bg-rose-100 px-1.5 py-0.5 rounded font-medium">
+                          ⚡ {calculateTokensInINR(item.tokensUsed)} ({item.tokensUsed}t)
                         </span>
                       )}
                     </div>

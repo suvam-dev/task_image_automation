@@ -76,8 +76,8 @@ Return ONLY a JSON object matching this schema:
 
     const base64Image = processedBuffer.toString('base64');
 
-    // Candidate models to try in sequence
-    const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-flash-latest'];
+    // Valid Gemini API models in @google/genai (omitted non-existent gemini-2.5-flash)
+    const candidateModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-flash-latest'];
     let responseText = '';
     let usageData: AIVerificationResult['usage'] = undefined;
     let lastError: unknown = null;
@@ -121,7 +121,7 @@ Return ONLY a JSON object matching this schema:
         }
       } catch (err) {
         lastError = err;
-        console.warn(`Model ${modelName} failed, trying next candidate...`);
+        console.warn(`Model ${modelName} failed on Vercel, trying next candidate...`, err);
       }
     }
 

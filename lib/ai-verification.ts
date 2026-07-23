@@ -3,16 +3,17 @@ import { GoogleGenAI } from '@google/genai';
 export interface AIVerificationResult {
   isPassed: boolean;
   isFashion: boolean;
-  hasText: boolean;
+  hasPIIText: boolean;
   category?: string;
   rejectionReason?: string;
 }
 
 /**
- * Uses Google Gemini Vision API to analyze an image for fashion verification & text detection.
- * Requirements:
- * 1. Must contain fashion products (clothing, footwear, bags, accessories, jewelry).
- * 2. Must NOT contain readable text, watermarks, or text overlays.
+ * Uses Google Gemini Vision API to analyze an image for fashion verification & PII text moderation.
+ * Rules:
+ * 1. Must contain a fashion product (clothing, footwear, bags, accessories, jewelry).
+ * 2. Normal text (graphic tee slogans, brand logos, tags) IS ALLOWED.
+ * 3. Text containing Personal Information / PII (emails, phone numbers, personal names, @handles, URLs, IDs) IS REJECTED.
  */
 export async function verifyImageWithAI(
   buffer: Buffer,
@@ -26,7 +27,7 @@ export async function verifyImageWithAI(
     return {
       isPassed: true,
       isFashion: true,
-      hasText: false,
+      hasPIIText: false,
       category: 'Fashion Item (Dev Mode)',
     };
   }
@@ -38,14 +39,15 @@ export async function verifyImageWithAI(
 Analyze this image and answer the following criteria in valid JSON:
 
 1. "isFashion": Does the image contain a primary fashion product (e.g. clothing, shirts, pants, dresses, footwear/shoes, bags, backpacks, fashion accessories, hats, jewelry, sunglasses, watches, coats, jackets)? Answer true or false.
-2. "hasText": Does the image contain any readable human text, embedded letters, words, brand text overlays, watermarks, promotional text, website URLs, or phone numbers? Answer true or false. Note: Small subtle brand logos on clothing are allowed, but any prominent text, written words, watermarks, or text overlays MUST return true.
+2. "hasPIIText": Does any text embedded or visible inside the image contain personal contact information or PII (such as personal phone numbers, email addresses, personal full names, social media handles like @username, website links, or ID numbers)? Answer true or false.
+   IMPORTANT INSTRUCTION: Normal graphic text on t-shirts, brand logos (e.g., NIKE, ADIDAS, SUPREME), garment tags, size labels, or general aesthetic slogans are ALLOWED (return false for hasPIIText). ONLY return true for hasPIIText if the text contains personal contact details, emails, phone numbers, or social media handles.
 3. "category": Identify the fashion category if present (e.g. clothing, footwear, bags, accessories, jewelry, outerwear, or non-fashion).
-4. "rejectionReason": If isFashion is false OR hasText is true, provide a short 1-sentence user-friendly explanation of why it was rejected. Otherwise return null.
+4. "rejectionReason": If isFashion is false OR hasPIIText is true, provide a short 1-sentence user-friendly explanation of why it was rejected. Otherwise return null.
 
 Return ONLY a JSON object matching this schema:
 {
   "isFashion": boolean,
-  "hasText": boolean,
+  "hasPIIText": boolean,
   "category": string,
   "rejectionReason": string | null
 }`;
@@ -97,24 +99,24 @@ Return ONLY a JSON object matching this schema:
     const parsed = JSON.parse(responseText);
 
     const isFashion = Boolean(parsed.isFashion);
-    const hasText = Boolean(parsed.hasText);
+    const hasPIIText = Boolean(parsed.hasPIIText);
 
     let rejectionReason: string | undefined;
 
-    if (!isFashion && hasText) {
-      rejectionReason = 'Image rejected: Does not contain a fashion product and contains text/watermarks.';
+    if (!isFashion && hasPIIText) {
+      rejectionReason = 'Image rejected: Does not contain a fashion product and contains personal contact details.';
     } else if (!isFashion) {
       rejectionReason = parsed.rejectionReason || 'Image rejected: Must contain a fashion product (clothing, shoes, bags, accessories).';
-    } else if (hasText) {
-      rejectionReason = parsed.rejectionReason || 'Image rejected: Images containing text, watermarks, or text overlays are not allowed.';
+    } else if (hasPIIText) {
+      rejectionReason = parsed.rejectionReason || 'Image rejected: Images containing personal contact info (phone numbers, emails, handles) are not allowed.';
     }
 
-    const isPassed = isFashion && !hasText;
+    const isPassed = isFashion && !hasPIIText;
 
     return {
       isPassed,
       isFashion,
-      hasText,
+      hasPIIText,
       category: parsed.category || 'Fashion Item',
       rejectionReason,
     };
@@ -123,7 +125,7 @@ Return ONLY a JSON object matching this schema:
     return {
       isPassed: false,
       isFashion: false,
-      hasText: false,
+      hasPIIText: false,
       rejectionReason: 'Unable to complete image verification check. Please try again.',
     };
   }

@@ -16,18 +16,48 @@ export interface AIVerificationResult {
 }
 
 /**
+ * Collects all configured Gemini API keys from environment variables (GEMINI_API_KEY, GEMINI_API_KEY_2...10)
+ */
+function getAvailableApiKeys(): string[] {
+  const keys: string[] = [];
+
+  for (let i = 1; i <= 10; i++) {
+    const envVar = i === 1 ? 'GEMINI_API_KEY' : `GEMINI_API_KEY_${i}`;
+    const val = process.env[envVar];
+    if (val) keys.push(val);
+  }
+
+  if (process.env.GEMINI_API_KEYS) {
+    const splitKeys = process.env.GEMINI_API_KEYS.split(',').map((k) => k.trim());
+    keys.push(...splitKeys);
+  }
+
+  // Unique list of non-empty, non-placeholder keys
+  return Array.from(
+    new Set(
+      keys.filter(
+        (key) =>
+          key &&
+          key !== 'your_gemini_api_key' &&
+          key !== 'your_gemini_api_key_here'
+      )
+    )
+  );
+}
+
+/**
  * Uses Google Gemini Vision API to analyze an image for fashion verification, human model detection & PII text moderation.
- * Optimized: Resizes high-resolution images to max 768px before AI check, keeping token usage under 350 tokens per image.
+ * Supports multi-API-key fallback rotation across all 4 keys & automatic image resizing (max 768px).
  */
 export async function verifyImageWithAI(
   buffer: Buffer,
   mimeType: string
 ): Promise<AIVerificationResult> {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKeys = getAvailableApiKeys();
 
-  // Fallback mode if API key is unconfigured or placeholder (for dev/offline testing)
-  if (!apiKey || apiKey === 'your_gemini_api_key' || apiKey === 'your_gemini_api_key_here') {
-    console.warn('GEMINI_API_KEY unconfigured. Running dev fallback verification.');
+  // Fallback mode if no API keys are configured (for dev/offline testing)
+  if (apiKeys.length === 0) {
+    console.warn('No valid GEMINI_API_KEY configured. Running dev fallback verification.');
     return {
       isPassed: true,
       isFashion: true,
@@ -38,8 +68,6 @@ export async function verifyImageWithAI(
   }
 
   try {
-    const ai = new GoogleGenAI({ apiKey });
-
     // Resizing optimization: Resize large image buffers to max 768px box to minimize Gemini Vision tokens (~258 tokens per tile)
     let processedBuffer = buffer;
     let processedMimeType = mimeType;
@@ -75,58 +103,65 @@ Return ONLY a JSON object matching this schema:
 }`;
 
     const base64Image = processedBuffer.toString('base64');
-
-    // Valid Gemini API models in @google/genai (omitted non-existent gemini-2.5-flash)
     const candidateModels = ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-flash-latest'];
+
     let responseText = '';
     let usageData: AIVerificationResult['usage'] = undefined;
     let lastError: unknown = null;
 
-    for (const modelName of candidateModels) {
-      try {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: prompt },
-                {
-                  inlineData: {
-                    mimeType: processedMimeType,
-                    data: base64Image,
-                  },
-                },
-              ],
-            },
-          ],
-          config: {
-            responseMimeType: 'application/json',
-          },
-        });
+    // Multi-key & Multi-model fallback loop
+    keyLoop: for (let keyIdx = 0; keyIdx < apiKeys.length; keyIdx++) {
+      const apiKey = apiKeys[keyIdx];
+      const ai = new GoogleGenAI({ apiKey });
 
-        if (response.text) {
-          responseText = response.text;
-          if (response.usageMetadata) {
-            usageData = {
-              promptTokens: response.usageMetadata.promptTokenCount,
-              outputTokens: response.usageMetadata.candidatesTokenCount,
-              totalTokens: response.usageMetadata.totalTokenCount,
-            };
-            console.log(
-              `[Gemini Token Count - ${modelName}]: Input=${usageData.promptTokens}, Output=${usageData.outputTokens}, Total=${usageData.totalTokens}`
-            );
+      for (const modelName of candidateModels) {
+        try {
+          const response = await ai.models.generateContent({
+            model: modelName,
+            contents: [
+              {
+                role: 'user',
+                parts: [
+                  { text: prompt },
+                  {
+                    inlineData: {
+                      mimeType: processedMimeType,
+                      data: base64Image,
+                    },
+                  },
+                ],
+              },
+            ],
+            config: {
+              responseMimeType: 'application/json',
+            },
+          });
+
+          if (response.text) {
+            responseText = response.text;
+            if (response.usageMetadata) {
+              usageData = {
+                promptTokens: response.usageMetadata.promptTokenCount,
+                outputTokens: response.usageMetadata.candidatesTokenCount,
+                totalTokens: response.usageMetadata.totalTokenCount,
+              };
+              console.log(
+                `[Gemini Token Count - Key #${keyIdx + 1} (${modelName})]: Input=${usageData.promptTokens}, Output=${usageData.outputTokens}, Total=${usageData.totalTokens}`
+              );
+            }
+            break keyLoop; // Successfully generated content! Exit outer loop.
           }
-          break;
+        } catch (err) {
+          lastError = err;
+          console.warn(
+            `Key #${keyIdx + 1} (${apiKey.substring(0, 8)}...) with model ${modelName} failed/rate-limited. Rotating to next key...`
+          );
         }
-      } catch (err) {
-        lastError = err;
-        console.warn(`Model ${modelName} failed on Vercel, trying next candidate...`, err);
       }
     }
 
     if (!responseText) {
-      throw lastError || new Error('All candidate Gemini models failed to process image.');
+      throw lastError || new Error('All configured Gemini API keys and models failed to process image.');
     }
 
     const parsed = JSON.parse(responseText);

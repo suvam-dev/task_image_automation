@@ -3,6 +3,9 @@ import { verifyImageWithAI } from '@/lib/ai-verification';
 import { uploadImageToCloudinary } from '@/lib/cloudinary';
 import { IMAGE_VALIDATION_CONSTRAINTS } from '@/lib/validations/product';
 
+// Extend Vercel serverless function execution timeout to 60 seconds (prevents 10s timeout aborts)
+export const maxDuration = 60;
+
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
@@ -43,7 +46,7 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // 3. AI Verification (Fashion Detection & PII Text Detection)
+    // 3. AI Verification (Fashion Detection, Human Model Moderation & PII Text Detection)
     const verification = await verifyImageWithAI(buffer, file.type);
 
     if (!verification.isPassed) {

@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import sharp from 'sharp';
 
 export interface AIVerificationResult {
   isPassed: boolean;
@@ -15,7 +16,7 @@ export interface AIVerificationResult {
 
 /**
  * Uses Google Gemini Vision API to analyze an image for fashion verification & PII text moderation.
- * Returns verification result along with API usageMetadata (token counts).
+ * Optimized: Resizes high-resolution images to max 768px before AI check, keeping token usage under 350 tokens per image.
  */
 export async function verifyImageWithAI(
   buffer: Buffer,
@@ -37,6 +38,20 @@ export async function verifyImageWithAI(
   try {
     const ai = new GoogleGenAI({ apiKey });
 
+    // Resizing optimization: Resize large image buffers to max 768px box to minimize Gemini Vision tokens (~258 tokens per tile)
+    let processedBuffer = buffer;
+    let processedMimeType = mimeType;
+
+    try {
+      processedBuffer = await sharp(buffer)
+        .resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 85 })
+        .toBuffer();
+      processedMimeType = 'image/jpeg';
+    } catch (resizeErr) {
+      console.warn('Image resizing skipped, proceeding with original image:', resizeErr);
+    }
+
     const prompt = `You are a strict marketplace image compliance inspector for a fashion platform.
 Analyze this image and answer the following criteria in valid JSON:
 
@@ -54,10 +69,10 @@ Return ONLY a JSON object matching this schema:
   "rejectionReason": string | null
 }`;
 
-    const base64Image = buffer.toString('base64');
+    const base64Image = processedBuffer.toString('base64');
 
     // Candidate models to try in sequence
-    const candidateModels = ['gemini-flash-latest', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+    const candidateModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-flash-latest'];
     let responseText = '';
     let usageData: AIVerificationResult['usage'] = undefined;
     let lastError: unknown = null;
@@ -73,7 +88,7 @@ Return ONLY a JSON object matching this schema:
                 { text: prompt },
                 {
                   inlineData: {
-                    mimeType,
+                    mimeType: processedMimeType,
                     data: base64Image,
                   },
                 },

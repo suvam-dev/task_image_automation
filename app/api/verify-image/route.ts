@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
 
-    // 3. AI Verification (Fashion Detection & Text Detection)
+    // 3. AI Verification (Fashion Detection & PII Text Detection)
     const verification = await verifyImageWithAI(buffer, file.type);
 
     if (!verification.isPassed) {
@@ -52,6 +52,7 @@ export async function POST(req: NextRequest) {
           success: false,
           status: 'rejected',
           reason: verification.rejectionReason || 'Image failed verification check.',
+          usage: verification.usage,
           verification,
         },
         { status: 422 }
@@ -85,6 +86,7 @@ export async function POST(req: NextRequest) {
       url: uploadResult.url,
       publicId: uploadResult.publicId,
       category: verification.category,
+      usage: verification.usage,
       message: 'Image successfully verified and processed.',
     });
   } catch (error) {

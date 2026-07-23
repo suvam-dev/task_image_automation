@@ -14,6 +14,8 @@ export interface VerifiedImageItem {
   publicId?: string;
   category?: string;
   rejectionReason?: string;
+  tokensUsed?: number;
+  isRemovingBg?: boolean;
 }
 
 interface ImageUploaderProps {
@@ -56,6 +58,7 @@ export default function ImageUploader({
       });
 
       const data = await res.json();
+      const tokensCount = data.usage?.totalTokens;
 
       if (res.ok && data.success && data.status === 'passed') {
         setItems((prev) =>
@@ -67,11 +70,12 @@ export default function ImageUploader({
                   url: data.url,
                   publicId: data.publicId,
                   category: data.category || 'Fashion Item',
+                  tokensUsed: tokensCount,
                 }
               : item
           )
         );
-        toast.success(`Verified: ${data.category || 'Fashion Item'}`);
+        toast.success(`Verified: ${data.category || 'Fashion Item'}${tokensCount ? ` (${tokensCount} tokens)` : ''}`);
       } else {
         const reason = data.reason || 'Image failed verification check.';
         setItems((prev) =>
@@ -81,6 +85,7 @@ export default function ImageUploader({
                   ...item,
                   status: 'rejected' as const,
                   rejectionReason: reason,
+                  tokensUsed: tokensCount,
                 }
               : item
           )
@@ -101,6 +106,47 @@ export default function ImageUploader({
         )
       );
       toast.error('Unable to connect to verification service.');
+    }
+  };
+
+  /**
+   * 100% Free Client-Side Background Removal ($0 External API Cost)
+   * Uses local WebAssembly neural network via @imgly/background-removal
+   */
+  const handleRemoveBackground = async (id: string, currentPreviewUrl: string) => {
+    setItems((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, isRemovingBg: true } : item))
+    );
+    toast.info('Removing background locally ($0 API cost)...');
+
+    try {
+      const { removeBackground } = await import('@imgly/background-removal');
+      const blob = await removeBackground(currentPreviewUrl);
+      const newPreviewUrl = URL.createObjectURL(blob);
+      const newFile = new File([blob], `bg_removed_${Date.now()}.png`, { type: 'image/png' });
+
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                file: newFile,
+                previewUrl: newPreviewUrl,
+                status: 'uploading' as const,
+                isRemovingBg: false,
+              }
+            : item
+        )
+      );
+
+      toast.success('Background removed! Re-verifying clean image...');
+      uploadAndVerifyFile(id, newFile);
+    } catch (error) {
+      console.error('Background removal error:', error);
+      toast.error('Failed to remove background locally.');
+      setItems((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, isRemovingBg: false } : item))
+      );
     }
   };
 
@@ -211,7 +257,7 @@ export default function ImageUploader({
             )}
           </div>
           <p className="text-xs text-slate-400">
-            JPG, JPEG, or PNG up to 5MB each. Must show clothing, shoes, or fashion accessories without text.
+            JPG, JPEG, or PNG up to 5MB each. Must show clothing, shoes, or fashion accessories.
           </p>
         </div>
       </div>
@@ -230,7 +276,7 @@ export default function ImageUploader({
                   : 'bg-indigo-50/30 border-indigo-200/60 animate-pulse'
               }`}
             >
-              {/* Image Preview & Delete Action */}
+              {/* Image Preview & Actions */}
               <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-slate-100 border border-slate-200/80">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
@@ -249,11 +295,32 @@ export default function ImageUploader({
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                   </svg>
                 </button>
+
+                {/* Free Background Remover Overlay Action */}
+                {!item.isRemovingBg && item.status !== 'uploading' && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveBackground(item.id, item.previewUrl)}
+                    className="absolute bottom-2 left-2 right-2 py-1 px-2 rounded-lg bg-white/95 text-indigo-700 text-[11px] font-semibold hover:bg-white hover:text-indigo-900 shadow-sm border border-slate-200/80 transition-all flex items-center justify-center space-x-1"
+                  >
+                    <span>✨ Cut Out Background ($0 API)</span>
+                  </button>
+                )}
+
+                {item.isRemovingBg && (
+                  <div className="absolute inset-0 bg-white/80 backdrop-blur-xs flex flex-col items-center justify-center p-2 text-indigo-700 font-semibold text-xs text-center space-y-1">
+                    <svg className="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z" />
+                    </svg>
+                    <span>Removing BG locally...</span>
+                  </div>
+                )}
               </div>
 
-              {/* Status Message */}
+              {/* Status Message & Token Usage */}
               <div className="space-y-1 text-xs">
-                {item.status === 'uploading' && (
+                {item.status === 'uploading' && !item.isRemovingBg && (
                   <div className="flex items-center space-x-2 text-indigo-600 font-medium">
                     <svg className="w-4 h-4 animate-spin text-indigo-600" fill="none" viewBox="0 0 24 24">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
@@ -265,11 +332,18 @@ export default function ImageUploader({
 
                 {item.status === 'passed' && (
                   <div className="space-y-1">
-                    <div className="flex items-center space-x-1.5 text-emerald-700 font-semibold">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                      </svg>
-                      <span>Fashion Verified</span>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-1.5 text-emerald-700 font-semibold">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                        </svg>
+                        <span>Fashion Verified</span>
+                      </div>
+                      {item.tokensUsed !== undefined && (
+                        <span className="text-[10px] text-slate-500 font-mono bg-slate-200/60 px-1.5 py-0.5 rounded">
+                          ⚡ {item.tokensUsed} tokens
+                        </span>
+                      )}
                     </div>
                     {item.category && (
                       <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-medium capitalize">
@@ -281,11 +355,18 @@ export default function ImageUploader({
 
                 {item.status === 'rejected' && (
                   <div className="space-y-1 text-rose-700">
-                    <div className="flex items-center space-x-1.5 font-semibold">
-                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                      </svg>
-                      <span>Verification Failed</span>
+                    <div className="flex items-center justify-between font-semibold">
+                      <div className="flex items-center space-x-1.5">
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span>Verification Failed</span>
+                      </div>
+                      {item.tokensUsed !== undefined && (
+                        <span className="text-[10px] text-rose-800/70 font-mono bg-rose-100 px-1.5 py-0.5 rounded">
+                          ⚡ {item.tokensUsed} tokens
+                        </span>
+                      )}
                     </div>
                     <p className="text-[11px] leading-snug text-rose-600">
                       {item.rejectionReason}

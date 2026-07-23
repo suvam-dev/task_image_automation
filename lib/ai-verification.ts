@@ -6,14 +6,16 @@ export interface AIVerificationResult {
   hasPIIText: boolean;
   category?: string;
   rejectionReason?: string;
+  usage?: {
+    promptTokens?: number;
+    outputTokens?: number;
+    totalTokens?: number;
+  };
 }
 
 /**
  * Uses Google Gemini Vision API to analyze an image for fashion verification & PII text moderation.
- * Rules:
- * 1. Must contain a fashion product (clothing, footwear, bags, accessories, jewelry).
- * 2. Normal text (graphic tee slogans, brand logos, tags) IS ALLOWED.
- * 3. Text containing Personal Information / PII (emails, phone numbers, personal names, @handles, URLs, IDs) IS REJECTED.
+ * Returns verification result along with API usageMetadata (token counts).
  */
 export async function verifyImageWithAI(
   buffer: Buffer,
@@ -57,6 +59,7 @@ Return ONLY a JSON object matching this schema:
     // Candidate models to try in sequence
     const candidateModels = ['gemini-flash-latest', 'gemini-2.0-flash', 'gemini-1.5-flash'];
     let responseText = '';
+    let usageData: AIVerificationResult['usage'] = undefined;
     let lastError: unknown = null;
 
     for (const modelName of candidateModels) {
@@ -84,6 +87,16 @@ Return ONLY a JSON object matching this schema:
 
         if (response.text) {
           responseText = response.text;
+          if (response.usageMetadata) {
+            usageData = {
+              promptTokens: response.usageMetadata.promptTokenCount,
+              outputTokens: response.usageMetadata.candidatesTokenCount,
+              totalTokens: response.usageMetadata.totalTokenCount,
+            };
+            console.log(
+              `[Gemini Token Count - ${modelName}]: Input=${usageData.promptTokens}, Output=${usageData.outputTokens}, Total=${usageData.totalTokens}`
+            );
+          }
           break;
         }
       } catch (err) {
@@ -119,6 +132,7 @@ Return ONLY a JSON object matching this schema:
       hasPIIText,
       category: parsed.category || 'Fashion Item',
       rejectionReason,
+      usage: usageData,
     };
   } catch (error) {
     console.error('Error during AI image verification:', error);

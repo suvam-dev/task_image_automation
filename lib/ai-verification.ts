@@ -34,15 +34,17 @@ function getAvailableApiKeys(): string[] {
     keys.push(...splitKeys);
   }
 
-  // Unique list of non-empty, non-placeholder keys
+  // Unique list of non-empty, non-placeholder keys with quotes removed
   return Array.from(
     new Set(
-      keys.filter(
-        (key) =>
-          key &&
-          key !== 'your_gemini_api_key' &&
-          key !== 'your_gemini_api_key_here'
-      )
+      keys
+        .map((k) => k.replace(/^["']|["']$/g, '').trim())
+        .filter(
+          (key) =>
+            key &&
+            key !== 'your_gemini_api_key' &&
+            key !== 'your_gemini_api_key_here'
+        )
     )
   );
 }
@@ -143,7 +145,7 @@ Return ONLY a JSON object matching this schema:
             ],
             config: {
               responseMimeType: 'application/json',
-              maxOutputTokens: 200,
+              maxOutputTokens: 500,
               temperature: 0.1,
             },
           });
@@ -175,7 +177,8 @@ Return ONLY a JSON object matching this schema:
       throw lastError || new Error('All configured Gemini API keys and models failed to process image.');
     }
 
-    const parsed = JSON.parse(responseText);
+    const cleanedText = responseText.replace(/```json\s*|\s*```/g, '').trim();
+    const parsed = JSON.parse(cleanedText);
 
     const isFashion = Boolean(parsed.isFashion);
     const hasHuman = Boolean(parsed.hasHuman);
@@ -212,8 +215,9 @@ Return ONLY a JSON object matching this schema:
       rejectionReason,
       usage: usageData,
     };
-  } catch (error) {
+  } catch (error: any) {
     console.error('Error during AI image verification:', error);
+    const detailMsg = error?.message || 'Unable to complete image verification check.';
     return {
       isPassed: false,
       isFashion: false,
@@ -221,7 +225,7 @@ Return ONLY a JSON object matching this schema:
       isStockImage: false,
       isTiltedOrMisaligned: false,
       hasPIIText: false,
-      rejectionReason: 'Unable to complete image verification check. Please try again.',
+      rejectionReason: `AI Service Error: ${detailMsg}`,
     };
   }
 }

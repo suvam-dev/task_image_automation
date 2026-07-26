@@ -1,11 +1,19 @@
 import { v2 as cloudinary } from 'cloudinary';
 
-cloudinary.config({
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
-  api_key: process.env.CLOUDINARY_API_KEY,
-  api_secret: process.env.CLOUDINARY_API_SECRET,
-  secure: true,
-});
+function getCleanEnv(key: string): string | undefined {
+  const val = process.env[key];
+  if (!val) return undefined;
+  return val.replace(/^["']|["']$/g, '').trim();
+}
+
+function initCloudinary() {
+  cloudinary.config({
+    cloud_name: getCleanEnv('CLOUDINARY_CLOUD_NAME'),
+    api_key: getCleanEnv('CLOUDINARY_API_KEY'),
+    api_secret: getCleanEnv('CLOUDINARY_API_SECRET'),
+    secure: true,
+  });
+}
 
 export interface CloudinaryUploadResult {
   url: string;
@@ -16,6 +24,7 @@ export async function uploadImageToCloudinary(
   fileBuffer: Buffer,
   mimeType: string
 ): Promise<CloudinaryUploadResult> {
+  initCloudinary();
   const base64Data = fileBuffer.toString('base64');
   const dataURI = `data:${mimeType};base64,${base64Data}`;
 
@@ -35,6 +44,7 @@ export async function uploadImageToCloudinary(
  */
 export async function deleteImageFromCloudinary(publicId: string): Promise<boolean> {
   try {
+    initCloudinary();
     const result = await cloudinary.uploader.destroy(publicId);
     return result.result === 'ok';
   } catch (error) {

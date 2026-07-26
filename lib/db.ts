@@ -1,6 +1,10 @@
 import mongoose from 'mongoose';
 
-const MONGODB_URI = process.env.MONGODB_URI;
+const getMongoURI = (): string | undefined => {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) return undefined;
+  return uri.replace(/^["']|["']$/g, '').trim();
+};
 
 interface MongooseCache {
   conn: typeof mongoose | null;
@@ -27,6 +31,8 @@ export async function connectToDatabase(): Promise<typeof mongoose | null> {
   if (cached.conn) {
     return cached.conn;
   }
+
+  const MONGODB_URI = getMongoURI();
 
   // Validate scheme (must be mongodb:// or mongodb+srv://)
   if (

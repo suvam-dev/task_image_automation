@@ -18,10 +18,11 @@ export interface AIVerificationResult {
 }
 
 /**
- * Safely extracts and parses JSON responses from Gemini, sanitizing unescaped control characters inside strings.
+ * Safely extracts and parses JSON responses from Gemini.
+ * Includes control character sanitization, unquoted key repair, and fallback regex extraction.
  */
 function safeParseJSON(rawText: string): any {
-  let jsonString = rawText;
+  let jsonString = rawText.trim();
   const match = rawText.match(/\{[\s\S]*\}/);
   if (match) {
     jsonString = match[0];
@@ -30,14 +31,43 @@ function safeParseJSON(rawText: string): any {
   try {
     return JSON.parse(jsonString);
   } catch {
-    // Sanitize unescaped control characters inside string literals (e.g. raw newlines/tabs)
-    const sanitized = jsonString.replace(/[\u0000-\u001F\u007F-\u009F]/g, (c) => {
-      if (c === '\n') return '\\n';
-      if (c === '\r') return '\\r';
-      if (c === '\t') return '\\t';
-      return ' ';
-    });
-    return JSON.parse(sanitized);
+    try {
+      // 1. Sanitize control characters inside strings
+      const sanitized = jsonString.replace(/[\u0000-\u001F\u007F-\u009F]/g, (c) => {
+        if (c === '\n') return '\\n';
+        if (c === '\r') return '\\r';
+        if (c === '\t') return '\\t';
+        return ' ';
+      });
+
+      // 2. Fix unquoted keys if present (e.g. TiltedOrMisaligned: -> "isTiltedOrMisaligned":)
+      const fixedKeys = sanitized.replace(/([{,]\s*)([a-zA-Z0-9_]+)\s*:/g, '$1"$2":');
+      return JSON.parse(fixedKeys);
+    } catch {
+      // 3. Fallback regex extraction for each key if JSON syntax is malformed
+      console.warn('JSON.parse failed completely. Running regex attribute extraction fallback on raw text.');
+      const isFashion = /"isFashion"\s*:\s*true|isFashion\s*:\s*true/i.test(rawText);
+      const hasHuman = /"hasHuman"\s*:\s*true|hasHuman\s*:\s*true/i.test(rawText);
+      const isStockImage = /"isStockImage"\s*:\s*true|isStockImage\s*:\s*true/i.test(rawText);
+      const isTiltedOrMisaligned = /"isTiltedOrMisaligned"\s*:\s*true|isTiltedOrMisaligned\s*:\s*true|TiltedOrMisaligned/i.test(rawText);
+      const hasPIIText = /"hasPIIText"\s*:\s*true|hasPIIText\s*:\s*true/i.test(rawText);
+
+      const categoryMatch = rawText.match(/"category"\s*:\s*"([^"]+)"|category\s*:\s*"([^"]+)"/i);
+      const category = categoryMatch ? (categoryMatch[1] || categoryMatch[2]) : 'Fashion Item';
+
+      const reasonMatch = rawText.match(/"rejectionReason"\s*:\s*"([^"]+)"|rejectionReason\s*:\s*"([^"]+)"/i);
+      const rejectionReason = reasonMatch ? (reasonMatch[1] || reasonMatch[2]) : undefined;
+
+      return {
+        isFashion,
+        hasHuman,
+        isStockImage,
+        isTiltedOrMisaligned,
+        hasPIIText,
+        category,
+        rejectionReason,
+      };
+    }
   }
 }
 

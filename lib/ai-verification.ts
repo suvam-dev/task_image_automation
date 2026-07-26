@@ -18,6 +18,30 @@ export interface AIVerificationResult {
 }
 
 /**
+ * Safely extracts and parses JSON responses from Gemini, sanitizing unescaped control characters inside strings.
+ */
+function safeParseJSON(rawText: string): any {
+  let jsonString = rawText;
+  const match = rawText.match(/\{[\s\S]*\}/);
+  if (match) {
+    jsonString = match[0];
+  }
+
+  try {
+    return JSON.parse(jsonString);
+  } catch {
+    // Sanitize unescaped control characters inside string literals (e.g. raw newlines/tabs)
+    const sanitized = jsonString.replace(/[\u0000-\u001F\u007F-\u009F]/g, (c) => {
+      if (c === '\n') return '\\n';
+      if (c === '\r') return '\\r';
+      if (c === '\t') return '\\t';
+      return ' ';
+    });
+    return JSON.parse(sanitized);
+  }
+}
+
+/**
  * Collects all configured Gemini API keys from environment variables (GEMINI_API_KEY, GEMINI_API_KEY_2...10)
  */
 function getAvailableApiKeys(): string[] {
@@ -177,8 +201,7 @@ Return ONLY a JSON object matching this schema:
       throw lastError || new Error('All configured Gemini API keys and models failed to process image.');
     }
 
-    const cleanedText = responseText.replace(/```json\s*|\s*```/g, '').trim();
-    const parsed = JSON.parse(cleanedText);
+    const parsed = safeParseJSON(responseText);
 
     const isFashion = Boolean(parsed.isFashion);
     const hasHuman = Boolean(parsed.hasHuman);

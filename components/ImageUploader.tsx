@@ -123,9 +123,117 @@ export default function ImageUploader({
     }
   };
 
+/**
+ * Canvas Post-Processing: Trims residual transparent whitespace/halos,
+ * crops to alpha bounding box, and centers product on a clean square transparent canvas.
+ */
+async function trimAndCenterCanvas(inputBlob: Blob): Promise<Blob> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const url = URL.createObjectURL(inputBlob);
+
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const { width, height } = img;
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(inputBlob);
+        return;
+      }
+
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, width, height);
+      const data = imageData.data;
+
+      let minX = width;
+      let minY = height;
+      let maxX = -1;
+      let maxY = -1;
+
+      // Scan alpha channel (> 15 alpha threshold to remove residual noise & halos)
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const alpha = data[(y * width + x) * 4 + 3];
+          if (alpha > 15) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      // If no valid bounding box, return original blob
+      if (maxX < minX || maxY < minY) {
+        resolve(inputBlob);
+        return;
+      }
+
+      const cropWidth = maxX - minX + 1;
+      const cropHeight = maxY - minY + 1;
+
+      // Create a square canvas with 5% padding
+      const maxDim = Math.max(cropWidth, cropHeight);
+      const padding = Math.max(8, Math.round(maxDim * 0.05));
+      const canvasSize = maxDim + padding * 2;
+
+      const trimmedCanvas = document.createElement('canvas');
+      trimmedCanvas.width = canvasSize;
+      trimmedCanvas.height = canvasSize;
+
+      const trimmedCtx = trimmedCanvas.getContext('2d');
+      if (!trimmedCtx) {
+        resolve(inputBlob);
+        return;
+      }
+
+      // Center the cropped item inside the square canvas
+      const offsetX = padding + Math.round((maxDim - cropWidth) / 2);
+      const offsetY = padding + Math.round((maxDim - cropHeight) / 2);
+
+      trimmedCtx.drawImage(
+        canvas,
+        minX,
+        minY,
+        cropWidth,
+        cropHeight,
+        offsetX,
+        offsetY,
+        cropWidth,
+        cropHeight
+      );
+
+      trimmedCanvas.toBlob(
+        (trimmedBlob) => {
+          if (trimmedBlob) {
+            resolve(trimmedBlob);
+          } else {
+            resolve(inputBlob);
+          }
+        },
+        'image/png',
+        1.0
+      );
+    };
+
+    img.onerror = (err) => {
+      URL.revokeObjectURL(url);
+      console.warn('Canvas trimming failed, returning raw bg-removed blob:', err);
+      resolve(inputBlob);
+    };
+
+    img.src = url;
+  });
+}
+
   /**
    * 100% Free Client-Side Background Removal ($0 External API Cost)
    * Uses local WebAssembly neural network via @imgly/background-removal
+   * Followed by canvas alpha trimming & centering post-processor.
    */
   const handleRemoveBackground = async (id: string, currentPreviewUrl: string) => {
     setItems((prev) =>
@@ -135,9 +243,19 @@ export default function ImageUploader({
 
     try {
       const { removeBackground } = await import('@imgly/background-removal');
-      const blob = await removeBackground(currentPreviewUrl);
-      const newPreviewUrl = URL.createObjectURL(blob);
-      const newFile = new File([blob], `bg_removed_${Date.now()}.png`, { type: 'image/png' });
+      const rawBlob = await removeBackground(currentPreviewUrl, {
+        model: 'isnet',
+        output: {
+          format: 'image/png',
+          quality: 1.0,
+        },
+      });
+
+      // Post-process with canvas alpha trimming & centering
+      const trimmedBlob = await trimAndCenterCanvas(rawBlob);
+
+      const newPreviewUrl = URL.createObjectURL(trimmedBlob);
+      const newFile = new File([trimmedBlob], `bg_removed_${Date.now()}.png`, { type: 'image/png' });
 
       setItems((prev) =>
         prev.map((item) =>
@@ -153,7 +271,7 @@ export default function ImageUploader({
         )
       );
 
-      toast.success('Background removed! Re-verifying clean image...');
+      toast.success('Background removed & centered! Re-verifying clean image...');
       uploadAndVerifyFile(id, newFile);
     } catch (error) {
       console.error('Background removal error:', error);
